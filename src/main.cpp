@@ -1,109 +1,97 @@
-// #include <Arduino.h>//接ard的api口
-// #include <ESP8266WiFi.h>//WIFI的第三方库
-// #include <ESP8266WebServer.h>//建立服务器，处理网页的请求
-
-// //8266的板子建立wifi，名称和密码
-// const char* ssid = "CYF_Test";
-// const char* password = "12345678";
-
-// ESP8266WebServer server(80); //http的端口80
-// const int led = LED_BUILTIN; //默认引脚
-
-
-// void handleRoot() 
-// {
-//   String html = "<h1>Control LED</h1>"; //1级标题
-//   html += "<a href='/on'><button>ON</button></a >";
-//   html += "<a href='/off'><button>OFF</button></a >";
-//   server.send(200, "text/html", html);//状态码200  
-//   //404
-// }
-
-
-// void setup() 
-// {
-//   //波特率看成语速
-//   Serial.begin(115200);//波特率为115200
-//   pinMode(led, OUTPUT); //将LED引脚设置为输出    
-  
-//   WiFi.softAP(ssid, password); //wifi设置名称和密码
-//   Serial.println("WiFi Hotspot Started");
-//   Serial.print("IP Address: ");
-  
-//   Serial.println(WiFi.softAPIP()); //192.168.4.1
-
-//   server.on("/", handleRoot); 
-
-//   server.on("/on", []() { digitalWrite(led, LOW); handleRoot(); });  
-//   server.on("/off", []() { digitalWrite(led, HIGH); handleRoot(); }); 
-  
-//   server.begin(); 
-// }
-
-// void loop() {
-//   server.handleClient(); 
-// }
-
+#define BLINKER_WIFI
+#define BLINKER_PRINT Serial
 
 #include <Arduino.h>
+#include <Blinker.h>
 #include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
-#include <LittleFS.h>
 
-// 定义 WiFi 名称和密码
-const char* ap_ssid = "CYF_ESP"; 
-const char* ap_password = "12345678"; 
+// === 修改这里为你的实际配置 ===
+char auth[] = "66a02e21ddf6";    // Blinker 设备密钥
+char ssid[] = "mao";          // WiFi 名称
+char pswd[] = "88888888";      // WiFi 密码
+// ==============================
 
-ESP8266WebServer server(80);
+const int LED_PIN = LED_BUILTIN;
+BlinkerButton Button1("btn-led");
 
-void handleRoot() {
-    Serial.println("手机已访问，正在读取 index.html...");
-    File file = LittleFS.open("/index.html", "r");
-    if (!file) {
-        server.send(404, "text/plain", "File not found! Please upload the data folder.");
-        return;
+void button1_callback(const String & state) {
+    BLINKER_LOG("Button state: ", state);
+    
+    if (state == BLINKER_CMD_ON) {
+        digitalWrite(LED_PIN, LOW);
+        Button1.print("on");
+        Serial.println("LED turned ON");
+    } 
+    else if (state == BLINKER_CMD_OFF) {
+        digitalWrite(LED_PIN, HIGH);
+        Button1.print("off");
+        Serial.println("LED turned OFF");
     }
-    server.streamFile(file, "text/html");
-    file.close();
 }
 
 void setup() {
+    // 初始化串口
     Serial.begin(115200);
-    delay(1000);
-    Serial.println("\n正在启动...");
+    delay(100);
+    Serial.println("\n\n=== ESP8266 Blinker Project ===");
+    Serial.println("Version: 1.0");
+    Serial.println("-----------------------------");
 
-    // 1. 初始化 LittleFS
-    if (!LittleFS.begin()) {
-        Serial.println("LittleFS 挂载失败！请检查是否已通过插件上传数据。");
-    } else {
-        Serial.println("LittleFS 挂载成功！正在扫描文件...");
-        Dir dir = LittleFS.openDir("/");
-        while (dir.next()) {
-            Serial.print("发现文件: ");
-            Serial.print(dir.fileName());
-            Serial.print("  大小: ");
-            Serial.println(dir.fileSize());
-        }
+    // 初始化 LED 引脚
+    pinMode(LED_PIN, OUTPUT);
+    digitalWrite(LED_PIN, HIGH);  // 默认关闭
+    Serial.println("LED pin initialized");
+
+    // 连接 WiFi
+    Serial.print("Connecting to WiFi: ");
+    Serial.println(ssid);
+    
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid, pswd);
+
+    int retryCount = 0;
+    const int maxRetries = 20;
+    
+    while (WiFi.status() != WL_CONNECTED && retryCount < maxRetries) {
+        delay(500);
+        Serial.print(".");
+        retryCount++;
     }
 
-    // 2. 配置并启动热点 (AP模式)
-    WiFi.mode(WIFI_AP); 
-    if (WiFi.softAP(ap_ssid, ap_password,6)) 
-    {
-        Serial.println("WiFi 热点启动成功！");
-        Serial.print("名称: "); Serial.println(ap_ssid);
-        Serial.print("IP地址: "); Serial.println(WiFi.softAPIP());
+    Serial.println();
+    
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.println("WiFi Connected!");
+        Serial.print("IP Address: ");
+        Serial.println(WiFi.localIP());
+        Serial.print("RSSI: ");
+        Serial.println(WiFi.RSSI());
     } else {
-        Serial.println("WiFi 热点启动失败！");
+        Serial.println("WiFi Connection Failed!");
+        Serial.println("Please check your WiFi SSID and password.");
+        return;
     }
 
-    // 3. 启动服务器
-    server.on("/", handleRoot);
-    server.serveStatic("/", LittleFS, "/"); 
-    server.begin();
-    Serial.println("HTTP 服务器已启动");
+    // 初始化 Blinker
+    Serial.println("\nInitializing Blinker...");
+    Blinker.begin(auth, ssid, pswd);
+    Button1.attach(button1_callback);
+    
+    Serial.println("Blinker initialized successfully!");
+    Serial.println("Waiting for app connection...");
+    Serial.println("-----------------------------");
 }
 
 void loop() {
-    server.handleClient();
+    Blinker.run();
+
+    // 每10秒打印一次状态
+    static uint32_t lastStatusTime = 0;
+    if (millis() - lastStatusTime >= 10000) {
+        Serial.print("[Status] WiFi: ");
+        Serial.println(WiFi.status() == WL_CONNECTED ? "Connected" : "Disconnected");
+        Serial.print("[Status] Blinker: ");
+        Serial.println(Blinker.connected() ? "Connected" : "Disconnected");
+        lastStatusTime = millis();
+    }
 }
